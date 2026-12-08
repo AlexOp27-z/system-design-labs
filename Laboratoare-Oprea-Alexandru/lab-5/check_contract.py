@@ -40,6 +40,10 @@ for amount in ('0.00','0.0000','-1.00','01.00','1','1.0','1.00000'):
 # The narrated first write must advance an empty list exactly once.
 assert EXAMPLES['membership']['version']==EXAMPLES['emptyWatchlist']['version']+1
 assert EXAMPLES['watchlist']['version']==EXAMPLES['membership']['version']
+assert 'recheckAt' in spec['components']['schemas']['Quote']['required']
+assert EXAMPLES['price']['quote']['recheckAt']=='2026-11-12T15:04:00Z'
+for path,method in [('/v1/watchlist/items','post'),('/v1/watchlist/items/{stockId}','delete')]:
+    assert 'change_unconfirmed' in spec['paths'][path][method]['responses']['503']['content']['application/json']['examples']
 client=TestClient(app)
 assert client.get('/v1/stocks').status_code==401
 assert client.get('/v1/stocks',cookies={'dashboard_session':'not-a-real-session'}).status_code==501
@@ -71,4 +75,4 @@ assert client.delete('/v1/watchlist/items/stk_aapl?ownerId=other').status_code==
 app.dependency_overrides.pop(mutation_identity)
 assert client.post('/v1/watchlist/items',json=EXAMPLES['add']).status_code==403
 app.dependency_overrides.clear()
-print(f'PASS: OpenAPI 3.1 validation; {len(ops)} operations; {examples} examples; authentication/CSRF stub boundaries; {len(checks)+2} query/path and 6 invalid-body checks; 26 monetary-schema checks; first-write version consistency; 204 without body; deterministic generation.')
+print(f'PASS: OpenAPI 3.1 validation; {len(ops)} operations; {examples} examples; authentication/CSRF stub boundaries; {len(checks)+2} query/path and 6 invalid-body checks; 26 monetary-schema checks; first-write version consistency; quote display deadline and uncertain-mutation examples; 204 without body; deterministic generation.')

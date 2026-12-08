@@ -229,7 +229,7 @@ History requests repeat range selection, sorting, and JSON construction over the
 | Decision | History contract |
 | --- | --- |
 | Key | `history:v1:{stock_id}:XNAS:USD:1d:unadjusted:{from_date}:{to_date}`. Inclusive, normalised ISO dates and the stable Stock ID determine the result. Example: `history:v1:stk_aapl:XNAS:USD:1d:unadjusted:2026-10-27:2026-10-28`. |
-| Value | Identity, currency, exchange, inclusive range, daily resolution, unadjusted basis, ordered points with session date/close/provider time, coverage status, source update time, and `cached_at`. No pagination is used: cap the range at the seven-year product limit. |
+| Value | Identity, currency, exchange, inclusive range, daily resolution, unadjusted basis, ordered points with session date/close/provider time, coverage status, source update time, and `cached_at`. This canonical internal cache result is unpaginated: cap the range at the seven-year product limit. Lab 5 applies HTTP pagination after reading it; a directly cached page would also need its page arguments in the key. |
 | Source | Accepted daily closes and coverage metadata, joined with retained Stock reference and session calendar, in an eligible read replica. Use an index on `(stock_id, session_date)`. |
 | L1 lifetime | At most **10 seconds**, never beyond the original cache-expiry time. |
 | Fresh cache window | `0 ≤ now − cached_at < 300 seconds`. Immediate Redis fill uses `EX 300`; slow fills use the remaining budget. |
@@ -389,3 +389,9 @@ Redis TTL measures the remaining life of a **cache key**. It does not validate t
 - [Redis persistence](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/): no persistence, RDB, and AOF alternatives.
 
 The command reference confirmed the expiry mechanism; the persistence documentation confirmed that an empty disposable cache is compatible with durable-source recovery. Neither changes the product boundary or authorises serving an expired provider observation.
+
+## 10. Integration with Labs 5–6
+
+Lab 5's HTTP pagination does not alter the full-range internal History key. Its additional endpoint/page calls must be included in the later mixed-workload test; the four-instance calculation still proves only the supplied 720 Stock-price-RPS teaching case. Lab 6 explicitly places session verification behind the external authentication boundary introduced abstractly in Lab 5. The local-session leader row and arrows above describe the earlier placement; the current deployment must measure the external verifier within the same request deadline. Private membership remains on the authoritative leader.
+
+The 99.99% / 99.9% availability figures are unchanged targets. The asynchronous public replicas are not a safe automatic private-state failover plan. Lab 6 assigns an owner and a pre-release recovery test to this gap; it does not claim that replica count alone achieves those targets.

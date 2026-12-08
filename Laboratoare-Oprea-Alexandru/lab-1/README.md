@@ -93,7 +93,7 @@ Authentication is a precondition of the reviewed flows. An unauthenticated or ex
 | Type | Decision and reason |
 | --- | --- |
 | Scope constraint | Nasdaq-listed common/ordinary shares and equity ADRs/ADSs quoted in USD only. Exclude preferred stock, funds/ETFs, debt, derivatives, rights, warrants, units, and test instruments. Lab 2 provides the detailed research and estimate. |
-| Scope constraint | Exchange filtering accepts Nasdaq; an unsupported exchange produces an explicit unsupported/empty result. Sector filtering remains useful within this single exchange. Adding other exchanges is not implied. |
+| Scope constraint | Exchange filtering accepts Nasdaq; an unsupported exchange produces an explicit outside-scope rejection, distinct from a valid empty result. Sector filtering remains useful within this single exchange. Adding other exchanges is not implied. |
 | Scope constraint | History consists of available daily unadjusted closes for a rolling seven-year window. It is not a total-return or split-adjusted performance calculation; this limitation must be visible. No invented points are added for missing days or pre-listing dates. |
 | Scope constraint | Inactive/delisted stocks are excluded from new search results and additions. Existing Watchlist entries remain identifiable and removable; retained history is read-only and never presented as a current quotation. |
 | Product assumption | One user's identity can be established before the main flows. Each Watchlist belongs to exactly that user; sharing is excluded. |
@@ -173,7 +173,7 @@ Authentication is a precondition of the reviewed flows. An unauthenticated or ex
 
 **Definitions of Done:**
 
-1. After an addition or removal is confirmed, the same user's next read reflects that change or a later confirmed change. An unconfirmed operation is not reported as successful.
+1. After an addition or removal is confirmed, the same user's next read reflects that change or a later committed change. An unconfirmed operation is not reported as successful.
 2. Adding an existing entry does not duplicate it; removing an absent entry leaves it absent. An empty Watchlist is a valid result.
 3. A user cannot read or change another user's Watchlist, and an unauthenticated request cannot access private data. A failed ownership check reveals no other user's contents.
 4. Unsupported/inactive stocks cannot be newly added. A stock that becomes inactive remains labelled in an existing Watchlist and can be removed; a missing price does not delete the user's selection.

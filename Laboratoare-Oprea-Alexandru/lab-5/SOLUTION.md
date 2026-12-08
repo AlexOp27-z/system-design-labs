@@ -187,7 +187,7 @@ erDiagram
 
 SyncScope is operational coordination rather than an owner of market entities: a scan can affect many records, and a record can be corrected in a later scan. Records and the scope cursor advance atomically with a matching lease generation. Sync credentials stay in server secret configuration, not in these records or the API.
 
-Retain History within the rolling seven-year window. Retain inactive Stock references for at least seven years after delisting and longer while any Watchlist refers to them. The retained last quote of an inactive instrument is historical information, not a valid current price. Deleting membership never deletes market data; deleting or expiring market data never silently deletes membership.
+Retain History within the rolling seven-year window. Retain inactive Stock references for at least seven years after delisting and longer while any Watchlist refers to them. Retain the last accepted quote for seven years after confirmed delisting, as estimated in Lab 2. It is historical information, not a valid current price. Deleting membership never deletes market data; deleting or expiring market data never silently deletes membership.
 
 ### 2.11. Stored facts versus derived values
 
@@ -195,16 +195,17 @@ Retain History within the rolling seven-year window. Retain inactive Stock refer
 | --- | --- |
 | `stockId`, `instrumentType`, `providerTime`, `addedAt` | Map the corresponding snake_case stored facts to camelCase. |
 | `ageSeconds` | Floor of response evaluation time minus provider_time; a future source time is invalid, not negative age. |
+| `recheckAt` | Earliest instant when the displayed quote must be revalidated: normal-session provider_time + 20 minutes, next open for a closed-market close, open + 20 minutes for an opening fallback, or close + 20 minutes for a closing fallback, clipped by any earlier session transition and calendar-verification deadline. The UI stops treating it as valid at this boundary and refreshes or shows unavailable. |
 | `quote.status` | Evaluate provider age and known session boundaries at response time, never at Redis insertion time. |
-| `changePercent` | `(accepted price − previous completed session close) / previous close × 100`, computed with decimal arithmetic and displayed to two decimals. Null if either required observation is missing or unacceptable. The example `(230.50 − 227.50) / 227.50 × 100` rounds to `1.32`. |
+| `changePercent` | `(accepted price − previous session close) / previous close × 100`, where previous means the completed session immediately before the displayed price's session_date (also for a closed-market close). This avoids comparing a closing price with itself. It is computed with decimal arithmetic and displayed to two decimals. Null if either required observation is missing or unacceptable. The example `(230.50 − 227.50) / 227.50 × 100` rounds to `1.32`. |
 | Trending order | Among active eligible Stocks with an acceptable **current-session regular quote** and a positive previous-session close, sort descending by the absolute unrounded change percentage, then stock_id ascending. Both strong gains and losses can trend. This is price movement, not popularity or an investment recommendation. |
 | `activeStockCount`, `pricedStockCount` | Count the complete accepted supported universe and policy-valid price representations at asOf. If reference coverage/calendar cannot establish the counts, return 503 rather than guessed zero. |
 | `coverage` | Complete only when the range is known from successful coverage and all expected available trading-day observations are accounted for; known gaps produce partial. Unknown coverage is unavailable. |
 | `nextCursor` | Opaque continuation position bound to the operation, filters, ordering, limit, and (for private reads) owner/version. Null means the end. |
 
-Trending has no valid candidates outside a regular session, before the first delayed current-session quotes arrive, or when no eligible movement can be computed: return a known empty list with `200`. A failed source or unknown coverage is `503`, not an empty trending list. Since prices are unadjusted, corporate actions can produce large movements; the UI labels them unadjusted and does not claim total returns.
+Trending has no valid candidates outside a regular session, before the first delayed current-session quotes arrive, or when no eligible movement can be computed: return a known empty list with `200`. If accepted stored coverage cannot be read or established, return `503`, not an empty trending list. A provider outage alone does not discard still-policy-valid accepted records. Since prices are unadjusted, corporate actions can produce large movements; the UI labels them unadjusted and does not claim total returns.
 
-The price policy is unchanged: normal-session age up to 15 minutes gives `delayed_feed`; over 15 through 20 minutes gives `delayed`; over 20 minutes or invalid time gives unavailable. During closed periods use the last completed session's confirmed close (`market_closed`). The first 20 minutes after open allow a previous close labelled `awaiting_delayed_quote` until a current quote is available. The first 20 minutes after close allow an observation acceptable at close as `final_price_pending` until the official close arrives. At either grace boundary, stop using the fallback when its allowance ends. Unknown/overdue calendar prevents guessing. Inactive current-price requests return `409 stock_inactive`; retained History and Stock identity remain readable.
+The price policy is unchanged: normal-session age up to 15 minutes gives `delayed_feed`; over 15 through 20 minutes gives `delayed`; over 20 minutes or invalid time gives unavailable. During closed periods use the last completed session's confirmed close (`market_closed`). The first 20 minutes after open allow a previous close labelled `awaiting_delayed_quote` until a current quote is available. The first 20 minutes after close allow an observation acceptable at close as `final_price_pending` until the official close arrives. At either grace boundary, stop using the fallback when its allowance ends. Every non-null quote includes recheckAt so the client can enforce those boundaries without a hidden calendar lookup. While displaying a normal-session quote, the client recomputes age from providerTime and changes delayed_feed to delayed above 15 minutes. It conservatively revalidates at the 20-minute deadline; exactly 20 minutes can still pass a fresh server check. Returning from a suspended tab requires revalidation. Use server timing and elapsed monotonic time; if client/server clock uncertainty prevents a reliable check, show unavailable until refreshed. recheckAt is derived, never persisted as a replacement source time. Unknown/overdue calendar prevents guessing. Inactive current-price requests return `409 stock_inactive`; retained History and Stock identity remain readable.
 
 ## 3. Client endpoint inventory
 
@@ -212,7 +213,7 @@ Illustrative base URL: `https://dashboard.example`. It is a documentation domain
 
 | Action | Method and versioned path | Inputs | Success | Access rule |
 | --- | --- | --- | --- | --- |
-| Market overview | `GET /v1/market/overview` | None | 200 Overview | Any verified User; public market facts only. |
+| Market overview summary | `GET /v1/market/overview` | None | 200 Overview | Any verified User; public market facts only. |
 | Discover, filter, search, trend | `GET /v1/stocks` | exchange, sector, q, sort, limit, cursor | 200 StockPage | Active supported Stocks; no private selections. |
 | Stock reference detail | `GET /v1/stocks/{stockId}` | Stable Stock ID | 200 Stock | Includes retained inactive reference. |
 | Latest accepted price | `GET /v1/stocks/{stockId}/price` | Stable Stock ID | 200 PriceResponse | Only a policy-valid quotation; otherwise an explicit error. |
@@ -220,6 +221,8 @@ Illustrative base URL: `https://dashboard.example`. It is a documentation domain
 | Read my private list | `GET /v1/watchlist` | limit, cursor | 200 WatchlistPage | Resolve owner from authentication on every page. |
 | Add a Stock | `POST /v1/watchlist/items` | JSON `{ "stockId": "stk_aapl" }` | 201 newly committed membership + Location; 200 existing no-op | Current User's list only, session-bound CSRF check, active supported Stock. |
 | Remove a Stock | `DELETE /v1/watchlist/items/{stockId}` | Stock ID, no body | 204 without body, including already absent | Current User's entry only; removal of inactive entries allowed; CSRF check. |
+
+The overview screen composes the summary with `GET /v1/stocks?sort=symbol&limit=20` for instrument rows, prices, and changePercent; the summary endpoint alone does not satisfy DASH-1. Trending uses `sort=trending` on that collection. A full overview refresh can issue two calls. Lab 2's one-request-per-action estimates remain the original teaching baseline; page traversal and this composition need a separate measured endpoint-workload projection.
 
 No `ownerId`, `userId`, `watchlistId`, `version`, `addedAt`, price, or server status is accepted in the addition body. `AddStock` is distinct from response models and forbids extra fields. Input names are strictly camelCase: stock_id, from_date, and other stored-field spellings are not API aliases. Unknown/invalid body/query fields and malformed JSON produce `400`. Stock IDs match `^stk_[a-z0-9_]{1,48}$`; well-formed unknown IDs produce `404` on Stock/detail/History/price and on additions. Removal of an absent owned membership remains 204 without revealing whether anyone else follows that Stock.
 
@@ -281,7 +284,8 @@ Filtered page: `GET /v1/stocks?exchange=XNAS&sector=technology&q=app&sort=symbol
         "providerTime": "2026-11-12T14:44:00Z",
         "sessionDate": "2026-11-12",
         "status": "delayed",
-        "ageSeconds": 960
+        "ageSeconds": 960,
+        "recheckAt": "2026-11-12T15:04:00Z"
       },
       "changePercent": "1.32"
     }
@@ -327,7 +331,8 @@ Filtered page: `GET /v1/stocks?exchange=XNAS&sector=technology&q=app&sort=symbol
     "providerTime": "2026-11-12T14:44:00Z",
     "sessionDate": "2026-11-12",
     "status": "delayed",
-    "ageSeconds": 960
+    "ageSeconds": 960,
+    "recheckAt": "2026-11-12T15:04:00Z"
   },
   "asOf": "2026-11-12T15:00:00Z"
 }
@@ -401,7 +406,8 @@ Filtered page: `GET /v1/stocks?exchange=XNAS&sector=technology&q=app&sort=symbol
         "providerTime": "2026-11-12T14:44:00Z",
         "sessionDate": "2026-11-12",
         "status": "delayed",
-        "ageSeconds": 961
+        "ageSeconds": 961,
+        "recheckAt": "2026-11-12T15:04:00Z"
       }
     }
   ],
@@ -438,7 +444,7 @@ Filtered page: `GET /v1/stocks?exchange=XNAS&sector=technology&q=app&sort=symbol
 }
 ```
 
-For a new membership, the response includes `Location: /v1/watchlist/items/stk_aapl`. A duplicate eligible addition preserves addedAt and does not increment version. An actual removal increments the private list version and returns **204 with no JSON body**. Confirm success only after durable commit. If the commit outcome is unknown, return 503 with `change_unconfirmed`; the client refreshes its authoritative list before deciding whether to repeat an action.
+For a new membership, the response includes `Location: /v1/watchlist/items/stk_aapl`. A duplicate eligible addition preserves addedAt and does not increment version. Membership.version is the current list version at the transaction ordering point, not necessarily the version when that entry was first added. An actual removal increments the private list version and returns **204 with no JSON body**. Confirm success only after durable commit. If the commit outcome is unknown, return 503 with `change_unconfirmed`; the client refreshes its authoritative list before deciding whether to issue a new action. That read shows current committed membership, not historical proof of which timed-out request succeeded; concurrent devices may have committed a later change.
 
 ### 3.3. Error contract
 
@@ -510,7 +516,7 @@ Illustrative base URL: **https://dashboard.example**. The browser sends `Cookie:
 | 4 | `GET /v1/stocks/stk_aapl/history?fromDate=2026-11-10&toDate=2026-11-11&limit=100` | 200 HistoryPage example: two unadjusted daily closes, complete coverage and no next page. |
 | 5 | `GET /v1/watchlist?limit=20` | 200 owned list, initially the emptyWatchlist example with version 0. With no intervening mutation, the first addition advances it to version 1. If nonempty, follow pages to determine membership; do not infer absence from only the first page. |
 | 6 | `POST /v1/watchlist/items` with Content-Type application/json, X-CSRF-Token and body `{"stockId":"stk_aapl"}` | 201 Membership and Location on a new durable addition; 200 on a confirmed duplicate. |
-| 7 | `GET /v1/watchlist?limit=20` with no old cursor | 200 owned list including stk_aapl and version 1 in the example, or a later confirmed state. Fetch next pages if necessary. |
+| 7 | `GET /v1/watchlist?limit=20` with no old cursor | 200 owned list including stk_aapl and version 1 in the example, or a later committed state. Fetch next pages if necessary. |
 
 Calls 2–5 may run concurrently after selecting the Stock; the numbered order describes their logical purpose. Stock detail needs both the dedicated **price and History requests**; the reference endpoint alone does not supply them. A surrounding overview widget separately calls `GET /v1/market/overview`; it is not required for the stated trending-to-detail-to-Watchlist flow. Removal, outside this flow, uses DELETE on the same Stock membership URL and expects an empty 204 response.
 
@@ -543,3 +549,7 @@ Content-Type: application/json
 | 501 in the submitted source | Display Contract stub — operation not implemented. This is expected for source-only definitions and is never presented as a completed live request. |
 
 **Conclusion:** the logical model separates accepted market facts, derived price/ranking values, external identity, and owned membership. Eight versioned operations cover the requested scope. Their schemas and examples are generated from source, validated, and inspected in an OpenAPI viewer, while the client flow preserves freshness and confirmed-write semantics.
+
+## 7. Review integration
+
+The complete solution is also rendered directly in README.md. The source and generated contract now carry recheckAt and an explicit change_unconfirmed mutation example. [Lab 6](../lab-6/README.md) details the existing Watchlist contract without adding routes or pretending that these stubs implement database transactions. The current authentication deployment is an explicit Lab 6 assumption; the external owner identity and same-origin cookie contract remain unchanged.

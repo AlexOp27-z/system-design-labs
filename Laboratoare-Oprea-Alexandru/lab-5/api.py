@@ -43,6 +43,7 @@ class Quote(Model):
     session_date: date
     status: Literal['delayed_feed','delayed','market_closed','awaiting_delayed_quote','final_price_pending']
     age_seconds: int=Field(ge=0)
+    recheck_at: AwareDatetime=Field(description='Stop treating this quote as display-valid at this instant; refresh or mark unavailable. Computed from freshness, session and calendar deadlines.')
     @model_validator(mode='after')
     def positive(self):
         from decimal import Decimal
@@ -134,7 +135,7 @@ class HistoryQuery(InputModel):
 
 T='2026-11-12T15:00:00Z'
 STOCK={'stockId':'stk_aapl','symbol':'AAPL','name':'Apple Inc.','exchange':'XNAS','sector':'technology','currency':'USD','instrumentType':'common','active':True}
-QUOTE={'price':'230.50','currency':'USD','providerTime':'2026-11-12T14:44:00Z','sessionDate':'2026-11-12','status':'delayed','ageSeconds':960}
+QUOTE={'price':'230.50','currency':'USD','providerTime':'2026-11-12T14:44:00Z','sessionDate':'2026-11-12','status':'delayed','ageSeconds':960,'recheckAt':'2026-11-12T15:04:00Z'}
 SUMMARY={**STOCK,'quote':QUOTE,'changePercent':'1.32'}
 EXAMPLES={
 'overview':{'exchange':'XNAS','sessionDate':'2026-11-12','marketStatus':'open','activeStockCount':3400,'pricedStockCount':3380,'asOf':T},
@@ -148,7 +149,8 @@ EXAMPLES={
 'emptyWatchlist':{'items':[],'nextCursor':None,'version':0},
 'add':{'stockId':'stk_aapl'},
 'membership':{'stockId':'stk_aapl','addedAt':'2026-11-12T15:00:01Z','version':1},
-'error':{'error':{'code':'invalid_input','message':'limit must be between 1 and 100'}}}
+'error':{'error':{'code':'invalid_input','message':'limit must be between 1 and 100'}},
+'changeUnconfirmed':{'error':{'code':'change_unconfirmed','message':'The change outcome could not be confirmed; read the current Watchlist before taking another action.'}}}
 
 app=FastAPI(title='Personal Investment Dashboard API',version='1.0.0',description='Lab 5 source-generated contract. All business handlers and authentication adapters are explicitly unimplemented stubs (501). Examples are synthetic, not live market data.',servers=[{'url':'https://dashboard.example','description':'Illustrative same-origin deployment, not a live server'}])
 @app.middleware('http')
@@ -190,6 +192,9 @@ def failures(*extra):
         c,m=specs[code]
         result[code]={'model':Error,'description':m,'content':{'application/json':{'examples':{c:{'value':{'error':{'code':c,'message':m}}}}}}}
         if code in (429,503):result[code]['headers']={'Retry-After':{'description':'Minimum wait in whole seconds. Use backoff if absent.','schema':{'type':'integer','minimum':1},'example':2}}
+    if 403 in extra:
+        result[503]['description']='Dependency unavailable, or mutation commit outcome unknown; reconcile before another action.'
+        result[503]['content']['application/json']['examples']['change_unconfirmed']={'value':EXAMPLES['changeUnconfirmed']}
     return result
 
 def success_examples(**names):return {'application/json':{'examples':{label:{'value':EXAMPLES[name]} for label,name in names.items()}}}

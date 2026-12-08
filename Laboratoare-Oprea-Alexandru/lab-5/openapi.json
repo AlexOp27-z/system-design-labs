@@ -337,7 +337,8 @@
                             "providerTime": "2026-11-12T14:44:00Z",
                             "sessionDate": "2026-11-12",
                             "status": "delayed",
-                            "ageSeconds": 960
+                            "ageSeconds": 960,
+                            "recheckAt": "2026-11-12T15:04:00Z"
                           },
                           "changePercent": "1.32"
                         }
@@ -756,7 +757,8 @@
                         "providerTime": "2026-11-12T14:44:00Z",
                         "sessionDate": "2026-11-12",
                         "status": "delayed",
-                        "ageSeconds": 960
+                        "ageSeconds": 960,
+                        "recheckAt": "2026-11-12T15:04:00Z"
                       },
                       "asOf": "2026-11-12T15:00:00Z"
                     }
@@ -1315,7 +1317,8 @@
                             "providerTime": "2026-11-12T14:44:00Z",
                             "sessionDate": "2026-11-12",
                             "status": "delayed",
-                            "ageSeconds": 961
+                            "ageSeconds": 961,
+                            "recheckAt": "2026-11-12T15:04:00Z"
                           }
                         }
                       ],
@@ -1641,7 +1644,7 @@
             }
           },
           "503": {
-            "description": "Required data or dependency is unavailable.",
+            "description": "Dependency unavailable, or mutation commit outcome unknown; reconcile before another action.",
             "headers": {
               "Retry-After": {
                 "description": "Minimum wait in whole seconds. Use backoff if absent.",
@@ -1663,6 +1666,14 @@
                       "error": {
                         "code": "unavailable",
                         "message": "Required data or dependency is unavailable."
+                      }
+                    }
+                  },
+                  "change_unconfirmed": {
+                    "value": {
+                      "error": {
+                        "code": "change_unconfirmed",
+                        "message": "The change outcome could not be confirmed; read the current Watchlist before taking another action."
                       }
                     }
                   }
@@ -1899,7 +1910,7 @@
             }
           },
           "503": {
-            "description": "Required data or dependency is unavailable.",
+            "description": "Dependency unavailable, or mutation commit outcome unknown; reconcile before another action.",
             "content": {
               "application/json": {
                 "examples": {
@@ -1908,6 +1919,14 @@
                       "error": {
                         "code": "unavailable",
                         "message": "Required data or dependency is unavailable."
+                      }
+                    }
+                  },
+                  "change_unconfirmed": {
+                    "value": {
+                      "error": {
+                        "code": "change_unconfirmed",
+                        "message": "The change outcome could not be confirmed; read the current Watchlist before taking another action."
                       }
                     }
                   }
@@ -2264,6 +2283,12 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Ageseconds"
+          },
+          "recheckAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recheckat",
+            "description": "Stop treating this quote as display-valid at this instant; refresh or mark unavailable. Computed from freshness, session and calendar deadlines."
           }
         },
         "additionalProperties": false,
@@ -2274,7 +2299,8 @@
           "providerTime",
           "sessionDate",
           "status",
-          "ageSeconds"
+          "ageSeconds",
+          "recheckAt"
         ],
         "title": "Quote"
       },
